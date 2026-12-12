@@ -1,0 +1,89 @@
+name: Build NetPulse Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Electron App
+        shell: bash
+        run: |
+          cat << 'EOF' > package.json
+          {
+            "name": "netpulse-windows",
+            "version": "1.0.0",
+            "description": "NetPulse Internet Speed Test Desktop App",
+            "main": "main.js",
+            "scripts": {
+              "build": "electron-builder --win portable"
+            },
+            "build": {
+              "appId": "com.netpulse.speedtest",
+              "productName": "NetPulse",
+              "win": { "target": "portable" },
+              "portable": { "artifactName": "NetPulse-Windows.exe" }
+            },
+            "devDependencies": {
+              "electron": "^31.0.0",
+              "electron-builder": "^24.13.3"
+            }
+          }
+          EOF
+
+          cat << 'EOF' > main.js
+          const { app, BrowserWindow } = require('electron');
+
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1120,
+              height: 760,
+              minWidth: 420,
+              minHeight: 600,
+              title: 'NetPulse — Speed Test',
+              backgroundColor: '#020617',
+              autoHideMenuBar: true,
+              webPreferences: {
+                nodeIntegration: false,
+                contextIsolation: true
+              }
+            });
+            win.loadURL('https://netpulse-speedtest-jzqd.onrender.com/');
+          }
+
+          app.whenReady().then(createWindow);
+          app.on('window-all-closed', () => {
+            if (process.platform !== 'darwin') app.quit();
+          });
+          EOF
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install & Build EXE
+        shell: bash
+        run: |
+          npm install
+          npm run build
+
+      - name: Upload EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetPulse-Windows-EXE
+          path: dist/NetPulse-Windows.exe
+
+      - name: Publish Public EXE Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v1.0.0 -y --repo "${{ github.repository }}" || true
+          gh release create v1.0.0 dist/NetPulse-Windows.exe --repo "${{ github.repository }}" --title "NetPulse Windows v1.0.0" --notes "NetPulse Desktop Speed Test for Windows"

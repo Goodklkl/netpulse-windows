@@ -1,75 +1,103 @@
-name: Build NetPulse Windows EXE
+name: Build NetPulse Windows EXE (v1.0.2)
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Generate Electron App
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Generate NetPulse v1.0.2 Windows App
         shell: bash
         run: |
-          cat << 'EOF' > package.json
+          cat << 'INNER_EOF' > package.json
           {
-            "name": "netpulse-windows",
-            "version": "1.0.0",
-            "description": "NetPulse Internet Speed Test Desktop App",
+            "name": "netpulse-speedtest",
+            "version": "1.0.2",
+            "description": "NetPulse - Accurate Internet Speed Test & Live Data Usage Monitor",
             "main": "main.js",
             "scripts": {
+              "start": "electron .",
               "build": "electron-builder --win portable"
             },
             "build": {
               "appId": "com.netpulse.speedtest",
-              "productName": "NetPulse",
-              "win": { "target": "portable" },
-              "portable": { "artifactName": "NetPulse-Windows.exe" }
+              "productName": "NetPulse-SpeedTest",
+              "win": {
+                "target": "portable",
+                "signAndEditExecutable": false
+              },
+              "portable": {
+                "artifactName": "NetPulse-SpeedTest.exe"
+              }
             },
             "devDependencies": {
               "electron": "^31.0.0",
               "electron-builder": "^24.13.3"
             }
           }
-          EOF
+          INNER_EOF
 
-          cat << 'EOF' > main.js
-          const { app, BrowserWindow } = require('electron');
+          cat << 'INNER_EOF' > main.js
+          const { app, BrowserWindow, shell } = require('electron');
+
+          const APP_URL = 'https://netpulse-speedtest.yadavjkr38.workers.dev/';
 
           function createWindow() {
             const win = new BrowserWindow({
-              width: 1120,
-              height: 760,
+              width: 1180,
+              height: 780,
               minWidth: 420,
               minHeight: 600,
-              title: 'NetPulse — Speed Test',
+              title: 'NetPulse SpeedTest',
               backgroundColor: '#020617',
               autoHideMenuBar: true,
               webPreferences: {
-                nodeIntegration: false,
-                contextIsolation: true
+                contextIsolation: true,
+                nodeIntegration: false
               }
             });
-            win.loadURL('https://netpulse-speedtest-jzqd.onrender.com/');
+
+            win.loadURL(APP_URL);
+
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (!url.startsWith(APP_URL)) {
+                shell.openExternal(url);
+                return { action: 'deny' };
+              }
+              return { action: 'allow' };
+            });
           }
 
-          app.whenReady().then(createWindow);
+          app.whenReady().then(() => {
+            createWindow();
+            app.on('activate', () => {
+              if (BrowserWindow.getAllWindows().length === 0) createWindow();
+            });
+          });
+
           app.on('window-all-closed', () => {
             if (process.platform !== 'darwin') app.quit();
           });
-          EOF
+          INNER_EOF
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install & Build EXE
+      - name: Install dependencies & Build Portable EXE
         shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           npm install
           npm run build
@@ -77,13 +105,15 @@ jobs:
       - name: Upload EXE Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetPulse-Windows-EXE
-          path: dist/NetPulse-Windows.exe
+          name: NetPulse-SpeedTest-Windows-v1.0.2
+          path: dist/NetPulse-SpeedTest.exe
 
-      - name: Publish Public EXE Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release delete v1.0.0 -y --repo "${{ github.repository }}" || true
-          gh release create v1.0.0 dist/NetPulse-Windows.exe --repo "${{ github.repository }}" --title "NetPulse Windows v1.0.0" --notes "NetPulse Desktop Speed Test for Windows"
+      - name: Publish GitHub Release v1.0.2
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.2
+          name: NetPulse SpeedTest Windows v1.0.2
+          body: |
+            - Switched to fast always-on Cloudflare Workers URL (zero sleep delay)
+            - Portable Windows EXE (no installation required)
+          files: dist/NetPulse-SpeedTest.exe
